@@ -1,0 +1,11 @@
+{
+  "function": "retrain_on_new_data",
+  "trigger": "POST /api/v1/readings with reading_source=lab OR sme_verified=1",
+  "trigger_threshold": "200 verified readings",
+  "new_fields_required": [
+    "reading_source",
+    "sme_verified",
+    "lab_reading"
+  ],
+  "description": "Called by Node.js API after each lab/SME-verified reading is stored. Accumulates readings in verified_readings.csv. When TRIGGER_N is reached, retrains classifier and regressor on combined historical + verified data. New model saved as v2 (v1 retained for rollback). API switches to v2 automatically."
+}

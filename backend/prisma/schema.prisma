@@ -1,0 +1,224 @@
+// ViscQ.ai — Prisma Schema
+// PostgreSQL 16 + TimescaleDB
+// Run: npx prisma migrate deploy
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── VESSELS ──────────────────────────────────────────────────
+model Vessel {
+  vessel_id    String   @id @default(cuid())
+  name         String
+  vessel_type  String
+  engine_model String
+  dwt          Int?
+  flag_state   String?
+  active       Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  readings     SensorReading[]
+  predictions  ModelPrediction[]
+  alerts       Alert[]
+  schedules    MaintenanceSchedule[]
+
+  @@map("vessels")
+}
+
+// ── SENSOR READINGS ──────────────────────────────────────────
+// TimescaleDB hypertable — partitioned by recorded_at
+model SensorReading {
+  reading_id       String   @id @default(cuid())
+  vessel_id        String
+  recorded_at      DateTime
+  reading_source   String   @default("sensor") // sensor | lab | manual
+  viscosity_cst    Float?
+  temperature_c    Float?
+  tan              Float?
+  fe_ppm           Float?
+  cu_ppm           Float?
+  water_pct        Float?
+  base_number      Float?
+  engine_hours     Float    @default(0)
+  service_life_frac Float?
+  sensor_gap       Boolean  @default(false)
+  oil_change_event Boolean  @default(false)
+  false_alarm_flag Boolean  @default(false)
+  scenario_tag     String   @default("normal")
+  health_status    String   @default("unknown")
+  days_to_replacement Float?
+  replacement_within_14d Boolean @default(false)
+  sme_verified     Boolean  @default(false)
+  lab_reading      Boolean  @default(false)
+  created_at       DateTime @default(now())
+
+  vessel           Vessel   @relation(fields: [vessel_id], references: [vessel_id])
+
+  @@index([vessel_id, recorded_at])
+  @@index([recorded_at])
+  @@index([health_status])
+  @@map("sensor_readings")
+}
+
+// ── MODEL PREDICTIONS ─────────────────────────────────────────
+model ModelPrediction {
+  prediction_id        String   @id @default(cuid())
+  vessel_id            String
+  predicted_at         DateTime @default(now())
+  replacement_needed   Boolean
+  days_to_replacement  Float?
+  health_score         Int?
+  anomaly_score        Float?
+  alert_suppressed     Boolean  @default(false)
+  confidence           Float?
+  shap_values          Json?
+  model_version        String
+
+  vessel               Vessel   @relation(fields: [vessel_id], references: [vessel_id])
+
+  @@index([vessel_id, predicted_at])
+  @@map("model_predictions")
+}
+
+// ── ALERTS ───────────────────────────────────────────────────
+model Alert {
+  alert_id          String   @id @default(cuid())
+  vessel_id         String
+  severity          String   // urgent | watch | suppressed
+  status            String   @default("active") // active | acknowledged | resolved | suppressed
+  title             String
+  description       String
+  triggered_by      Json     // array of parameter names
+  confidence        Float
+  anomaly_confidence Float?
+  suppressed_reason String?
+  shap_values       Json?
+  raised_at         DateTime @default(now())
+  acknowledged_at   DateTime?
+  acknowledged_by   String?
+  resolved_at       DateTime?
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  vessel            Vessel   @relation(fields: [vessel_id], references: [vessel_id])
+
+  @@index([vessel_id, status])
+  @@index([raised_at])
+  @@map("alerts")
+}
+
+// ── MAINTENANCE SCHEDULES ─────────────────────────────────────
+model MaintenanceSchedule {
+  schedule_id        String   @id @default(cuid())
+  vessel_id          String
+  priority           String   @default("normal") // urgent | high | normal
+  scheduled_date     DateTime
+  time_slot          String
+  estimated_duration String   @default("4 hours")
+  port_location      String?
+  assigned_crew      Json     // array of crew member objects
+  notes              String?
+  status             String   @default("scheduled") // scheduled | in_progress | completed | cancelled
+  created_by         String
+  created_at         DateTime @default(now())
+  updated_at         DateTime @updatedAt
+
+  vessel             Vessel   @relation(fields: [vessel_id], references: [vessel_id])
+
+  @@index([vessel_id, status])
+  @@index([scheduled_date])
+  @@map("maintenance_schedules")
+}
+
+// ── CREW MEMBERS ──────────────────────────────────────────────
+model CrewMember {
+  crew_id           String   @id @default(cuid())
+  name              String
+  role              String
+  available         Boolean  @default(true)
+  availability_note String?
+  vessel_id         String?
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  @@map("crew_members")
+}
+
+// ── USERS ─────────────────────────────────────────────────────
+model User {
+  user_id       String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  password_hash String
+  role          String   @default("operator") // admin | operator | viewer
+  organisation  String   @default("GlobalLogic")
+  active        Boolean  @default(true)
+  last_login    DateTime?
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  @@map("users")
+}
+
+// ── CSV UPLOADS ───────────────────────────────────────────────
+model CsvUpload {
+  file_id      String   @id @default(cuid())
+  filename     String
+  vessel_scope String   @default("All vessels")
+  file_type    String   @default("manual_upload")
+  size_bytes   Int
+  row_count    Int      @default(0)
+  tags         Json     @default("[]")
+  uploaded_by  String
+  uploaded_at  DateTime @default(now())
+
+  @@map("csv_uploads")
+}
+
+// ── SCENARIO SESSIONS ─────────────────────────────────────────
+model ScenarioSession {
+  session_id      String   @id @default(cuid())
+  active_scenario String   @default("a")
+  replay_speed    Float    @default(1.0)
+  applied_by      String
+  applied_at      DateTime @default(now())
+
+  @@map("scenario_sessions")
+}
+
+// ── MODEL ARTEFACTS ───────────────────────────────────────────
+model ModelArtefact {
+  model_id      String   @id @default(cuid())
+  model_type    String   // classifier | regressor | anomaly
+  version       String
+  trained_at    DateTime @default(now())
+  metrics       Json
+  file_path     String
+  active        Boolean  @default(false)
+  training_rows Int      @default(0)
+  feature_importances Json?
+  created_at    DateTime @default(now())
+
+  @@unique([model_type, version])
+  @@index([model_type, active])
+  @@map("model_artefacts")
+}
+
+// ── CONTINUOUS LEARNING BUFFER ────────────────────────────────
+model VerifiedReading {
+  id           String   @id @default(cuid())
+  vessel_id    String
+  reading_data Json
+  verified_by  String
+  verified_at  DateTime @default(now())
+  used_in_retrain Boolean @default(false)
+
+  @@index([used_in_retrain])
+  @@map("verified_readings")
+}

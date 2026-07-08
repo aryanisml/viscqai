@@ -1,0 +1,78 @@
+====================================================================
+ViscQ.ai  —  Phase 1: Data Generation + Model Training
+====================================================================
+
+── PART 1: Generating synthetic data ──────────────────────────
+  VSL-001 — MV Horizon Star: 2,924 rows | 8 oil changes | 924 false alarm readings
+  VSL-002 — MV Pacific Endurance: 2,924 rows | 6 oil changes | 889 false alarm readings
+  VSL-003 — MV Southern Cross: 2,924 rows | 10 oil changes | 871 false alarm readings
+  VSL-004 — MV Atlantic Pioneer: 2,924 rows | 5 oil changes | 896 false alarm readings
+  VSL-005 — MV Meridian Spirit: 2,924 rows | 6 oil changes | 925 false alarm readings
+
+  Master dataset: 14,620 rows × 24 columns
+
+── Feature engineering ────────────────────────────────────────
+  Train: 7,175 | Val: 1,768 | Test: 5,418
+  Positive labels (replace within 14d) — Train: 3,273 | Test: 2,837
+
+── PART 2: Model training ─────────────────────────────────────
+
+  Model 1 — Gradient Boosting Classifier (replacement within 14 days)
+    F1 score:  0.9224
+    Precision: 0.9771
+    Recall:    0.8735
+    Accuracy:  0.9230
+    Confusion matrix:
+      TP=2478  FN=359  FP=58  TN=2523
+    Saved: model_classifier_v1.pkl
+
+    Top 10 most important features:
+      viscosity_cst                       0.8407
+      tan                                 0.0363
+      visc_temp_x                         0.0198
+      fe_ppm                              0.0115
+      visc_tan_x                          0.0104
+      viscosity_cst_roc7                  0.0059
+      viscosity_cst_r7                    0.0044
+      tan_roc28                           0.0044
+      cu_ppm_roc28                        0.0042
+      base_number_roc28                   0.0037
+
+  Model 2 — Gradient Boosting Regressor (days to replacement)
+    MAE:  3.86 days
+    RMSE: 5.43 days
+    R²:   0.9741
+
+    Residual analysis (mean error by actual days remaining):
+      0–7d       mean residual: +0.16 days  (n=2,440)
+      8–14d      mean residual: +7.90 days  (n=374)
+      15–21d     mean residual: +1.51 days  (n=448)
+      22–30d     mean residual: -6.44 days  (n=554)
+      30+d       mean residual: -2.18 days  (n=1,579)
+
+    Saved: model_regressor_v1.pkl
+
+  Model 3 — Isolation Forest (false alarm / anomaly detector)
+    False alarm catch rate: 94.8%  (n=1,658 false alarm readings)
+    False suppression rate: 3.6%  (n=500 healthy readings flagged as anomaly)
+    Saved: model_anomaly_v1.pkl + anomaly_scaler_v1.pkl
+
+── PART 3: Continuous learning setup ──────────────────────────
+  Continuous learning spec saved: continuous_learning_spec.json
+  Trigger: every 200 new SME-verified or lab readings → auto retrain
+
+── PART 4: Feature importance (SHAP proxy) ────────────────────
+  Top 5 classifier features:
+    viscosity_cst                       0.8407
+    tan                                 0.0363
+    visc_temp_x                         0.0198
+    fe_ppm                              0.0115
+    visc_tan_x                          0.0104
+  Top 5 regressor features:
+    visc_temp_x                         0.8301
+    viscosity_cst                       0.0845
+    tan                                 0.0277
+    service_life_frac                   0.0171
+    fe_ppm                              0.0091
+
+── PART 5: Model card ─────────────────────────────────────────

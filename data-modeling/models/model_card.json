@@ -1,0 +1,61 @@
+{
+  "generated_at": "2026-07-08T06:15:00.277797",
+  "data": {
+    "vessels": 5,
+    "months": 24,
+    "total_rows": 14620,
+    "train_rows": 7175,
+    "val_rows": 1768,
+    "test_rows": 5418,
+    "split_strategy": "temporal \u2014 train 2024 / val Q1-2025 / test Q2-Q4 2025",
+    "features_used": 40
+  },
+  "model_1_classifier": {
+    "type": "GradientBoostingClassifier",
+    "target": "replacement_within_14d",
+    "f1_score": 0.9224,
+    "precision": 0.9771,
+    "recall": 0.8735,
+    "accuracy": 0.923,
+    "confusion_matrix": {
+      "TP": 2478,
+      "FN": 359,
+      "FP": 58,
+      "TN": 2523
+    },
+    "artefact": "model_classifier_v1.pkl"
+  },
+  "model_2_regressor": {
+    "type": "GradientBoostingRegressor",
+    "target": "days_to_replacement",
+    "MAE_days": 3.86,
+    "RMSE_days": 5.43,
+    "R2": 0.9741,
+    "artefact": "model_regressor_v1.pkl"
+  },
+  "model_3_anomaly": {
+    "type": "IsolationForest",
+    "target": "false_alarm detection",
+    "contamination_param": 0.05,
+    "false_alarm_catch_rate": 0.9475,
+    "false_suppression_rate": 0.036,
+    "trained_on": "normal/healthy readings only",
+    "artefact": "model_anomaly_v1.pkl",
+    "scaler_artefact": "anomaly_scaler_v1.pkl"
+  },
+  "continuous_learning": {
+    "enabled": true,
+    "trigger": "every 200 SME-verified or lab readings",
+    "new_reading_sources": [
+      "sensor",
+      "lab"
+    ],
+    "new_fields": [
+      "reading_source",
+      "sme_verified",
+      "lab_reading"
+    ],
+    "retrain_produces": "model_classifier_v2.pkl + model_regressor_v2.pkl"
+  },
+  "sme_validation_status": "PENDING \u2014 thresholds based on industry norms, awaiting SME sign-off"
+}

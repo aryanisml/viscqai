@@ -1,0 +1,173 @@
+version: "3.9"
+
+# ═══════════════════════════════════════════════════════════════
+# ViscQ.ai — Full Stack Docker Compose
+# ═══════════════════════════════════════════════════════════════
+# Services:
+#   db          PostgreSQL 16 + TimescaleDB
+#   redis       Redis 7 (session cache + job queue)
+#   api         Node.js 20 + Express (Phase 3)
+#   ml          Python 3.11 + FastAPI (Phase 4)
+#   frontend    React 18 (Phase 2) served via Nginx
+#
+# Start everything:
+#   docker compose up --build
+#
+# Start without frontend (API dev mode):
+#   docker compose up db redis api ml
+#
+# First-time setup (after containers are running):
+#   docker compose exec api npm run setup
+# ═══════════════════════════════════════════════════════════════
+
+services:
+
+  # ── POSTGRESQL + TIMESCALEDB ──────────────────────────────────
+  db:
+    image: timescale/timescaledb:latest-pg16
+    container_name: viscqai_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     ${POSTGRES_USER:-viscqai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-viscqai_password}
+      POSTGRES_DB:       ${POSTGRES_DB:-viscqai_db}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./docker/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-viscqai} -d ${POSTGRES_DB:-viscqai_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - viscqai_net
+
+  # ── REDIS ─────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: viscqai_redis
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - viscqai_net
+
+  # ── NODE.JS API ───────────────────────────────────────────────
+  api:
+    build:
+      context: ./backend
+      dockerfile: ../docker/api/Dockerfile
+    container_name: viscqai_api
+    restart: unless-stopped
+    env_file:
+      - ./docker/api/.env.docker
+    environment:
+      DATABASE_URL:    postgresql://${POSTGRES_USER:-viscqai}:${POSTGRES_PASSWORD:-viscqai_password}@db:5432/${POSTGRES_DB:-viscqai_db}
+      REDIS_URL:       redis://redis:6379
+      ML_SERVICE_URL:  http://ml:8000
+      NODE_ENV:        ${NODE_ENV:-production}
+      PORT:            4000
+      CORS_ORIGIN:     ${CORS_ORIGIN:-http://localhost:3000}
+      JWT_SECRET:      ${JWT_SECRET:?JWT_SECRET must be set in .env}
+    ports:
+      - "${API_PORT:-4000}:4000"
+    volumes:
+      - api_uploads:/app/uploads
+      - ./data-modeling/models:/app/models:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ml:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - viscqai_net
+
+  # ── PYTHON ML SERVICE ─────────────────────────────────────────
+  ml:
+    build:
+      context: ./ml-service
+      dockerfile: ../docker/ml/Dockerfile
+    container_name: viscqai_ml
+    restart: unless-stopped
+    env_file:
+      - ./docker/ml/.env.docker
+    environment:
+      ENV:              ${NODE_ENV:-production}
+      ML_PORT:          8000
+      ML_HOST:          0.0.0.0
+      MODELS_DIR:       /app/models
+      TRAINING_DATA_PATH: /app/data/feature_engineered_dataset.csv
+      VERIFIED_READINGS_PATH: /app/data/verified_readings.csv
+      NODE_API_URL:     http://api:4000
+      NODE_API_TOKEN:   ${INTERNAL_API_TOKEN:-internal_token_change_me}
+    ports:
+      - "${ML_PORT:-8000}:8000"
+    volumes:
+      - ./data-modeling/models:/app/models:ro
+      - ./data-modeling/data:/app/data:ro
+      - ml_outputs:/app/models_retrained
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\" || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - viscqai_net
+
+  # ── REACT FRONTEND (Nginx) ────────────────────────────────────
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+      args:
+        REACT_APP_API_URL:    ${REACT_APP_API_URL:-http://localhost:4000/api/v1}
+        REACT_APP_USE_MOCK:   "false"
+    container_name: viscqai_frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - viscqai_net
+
+# ── VOLUMES ───────────────────────────────────────────────────
+volumes:
+  db_data:
+    driver: local
+  redis_data:
+    driver: local
+  api_uploads:
+    driver: local
+  ml_outputs:
+    driver: local
+
+# ── NETWORK ───────────────────────────────────────────────────
+networks:
+  viscqai_net:
+    driver: bridge

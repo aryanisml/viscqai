@@ -1,0 +1,28 @@
+# OS
+.DS_Store
+
+# Env
+.env
+*.env
+!*.env.example
+!docker/**/*.env.docker
+
+# Node (frontend, backend)
+node_modules/
+build/
+dist/
+coverage/
+npm-debug.log*
+
+# Python (ml-service, data-modeling)
+__pycache__/
+*.pyc
+venv/
+.venv/
+*.egg-info/
+
+# Prisma
+backend/prisma/migrations/dev.db
+
+# Docker
+docker/db/data/
